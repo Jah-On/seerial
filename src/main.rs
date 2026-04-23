@@ -1,11 +1,17 @@
 use eframe::egui;
 use serialport::{SerialPort, SerialPortInfo, SerialPortType};
 
+const BAUD_RATES: [&str; 9] = [
+    "4800", "9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600",
+];
+
 #[derive(Default)]
 struct Seerial {
     port: Option<Box<dyn SerialPort>>,
     selected_port_name: String,
+    selected_baud_rate: usize,
     available_ports: Vec<String>,
+    baud_rate: u32,
 }
 
 impl Seerial {
@@ -13,7 +19,7 @@ impl Seerial {
         let ports = serialport::available_ports().expect("Could not get available ports!");
         let available: Vec<&SerialPortInfo> = ports
             .iter()
-            .filter(|port| port.port_type != SerialPortType::PciPort)
+            .filter(|port| port.port_type != SerialPortType::Unknown)
             .collect();
 
         // egui::TextBuffer::
@@ -28,7 +34,7 @@ impl Seerial {
 
 impl eframe::App for Seerial {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        ui.set_pixels_per_point(4.0);
+        ui.set_pixels_per_point(2.0);
 
         egui::CentralPanel::default().show_inside(ui, |ui| {
             ui.horizontal(|ui| {
@@ -44,9 +50,33 @@ impl eframe::App for Seerial {
                         }
                     });
 
-                if ui.add(egui::Button::new("⟳")).clicked() {
-                    println!("Refresh requested!");
+                let refresh_button = ui
+                    .add(egui::Button::new("⟳"))
+                    .on_hover_text("Refresh available ports...");
+
+                if refresh_button.clicked() {
+                    let ports =
+                        serialport::available_ports().expect("Could not get available ports!");
+                    let available: Vec<&SerialPortInfo> = ports
+                        .iter()
+                        .filter(|port| port.port_type != SerialPortType::Unknown)
+                        .collect();
+                    self.available_ports =
+                        available.iter().map(|v| v.port_name.to_owned()).collect()
                 }
+
+                // ui.add(
+                //     egui::Slider::new(&mut self.baud_rate, 1..=10000000)
+                //         .show_value(true)
+                //         .text("Baud Rate"),
+                // )
+                ui.add(egui::Label::new("Baud rate:"));
+                egui::ComboBox::from_id_salt(565246).show_index(
+                    ui,
+                    &mut self.selected_baud_rate,
+                    BAUD_RATES.len(),
+                    |i| BAUD_RATES[i].to_owned(),
+                );
             });
         });
 
