@@ -1,4 +1,6 @@
-use eframe::egui;
+use std::string;
+
+use eframe::egui::{self, Widget};
 use serialport::{SerialPort, SerialPortInfo, SerialPortType};
 
 const BAUD_RATES: [&str; 9] = [
@@ -12,6 +14,10 @@ struct Seerial {
     selected_baud_rate: usize,
     available_ports: Vec<String>,
     baud_rate: u32,
+    ui_append_chars: String,
+    append_chars: String,
+    sent_history: String,
+    message_out: String,
 }
 
 impl Seerial {
@@ -38,6 +44,8 @@ impl eframe::App for Seerial {
 
         egui::CentralPanel::default().show_inside(ui, |ui| {
             ui.horizontal(|ui| {
+                let comm_state_button = ui.add(egui::Button::new("Open"));
+
                 ui.add(egui::Label::new("Port:"));
                 egui::ComboBox::from_id_salt(56526)
                     .selected_text(&self.selected_port_name)
@@ -77,7 +85,34 @@ impl eframe::App for Seerial {
                     BAUD_RATES.len(),
                     |i| BAUD_RATES[i].to_owned(),
                 );
+
+                ui.add(egui::Label::new("Append:"));
+                let append = egui::TextEdit::singleline(&mut self.ui_append_chars).ui(ui);
+                if append.lost_focus() {
+                    println!("Append chars is: `{}`", self.ui_append_chars.as_str());
+                    self.append_chars = self
+                        .ui_append_chars
+                        .replace("\\r", "\r")
+                        .replace("\\n", "\n")
+                        .replace("\\t", "\t")
+                        .replace("\\0", "\0")
+                }
             });
+
+            ui.add(
+                // egui::TextEdit::multiline(&mut self.sent_history)
+                //     .interactive(false)
+                //     .read_only(true)
+                //     .desired_width(10000000.0),
+                egui::Label::new(&self.sent_history).selectable(true),
+            );
+
+            let out_input = ui.add(egui::TextEdit::singleline(&mut self.message_out));
+
+            if out_input.lost_focus() {
+                self.sent_history += &self.message_out;
+                self.sent_history += "\n";
+            }
         });
 
         // egui::CentralPanel::default().show_inside(ui, |ui| ui.add(egui::Button::new("⟳")));
