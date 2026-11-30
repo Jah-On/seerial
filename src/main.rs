@@ -1,19 +1,14 @@
-use std::string;
+mod settings;
 
-use eframe::egui::{self, Widget};
+use eframe::egui::{self, Color32, Margin, Widget};
 use serialport::{SerialPort, SerialPortInfo, SerialPortType};
-
-const BAUD_RATES: [&str; 9] = [
-    "4800", "9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600",
-];
 
 #[derive(Default)]
 struct Seerial {
     port: Option<Box<dyn SerialPort>>,
-    selected_port_name: String,
-    selected_baud_rate: usize,
+    open_settings: settings::Open,
+    ui_settings: settings::Ui,
     available_ports: Vec<String>,
-    baud_rate: u32,
     ui_append_chars: String,
     append_chars: String,
     sent_history: String,
@@ -28,94 +23,93 @@ impl Seerial {
             .filter(|port| port.port_type != SerialPortType::Unknown)
             .collect();
 
-        // egui::TextBuffer::
-
         return Seerial {
             port: None,
+            ui_settings: settings::Ui::new(),
             available_ports: available.iter().map(|v| v.port_name.to_owned()).collect(),
             ..Default::default()
         };
     }
-}
 
-impl eframe::App for Seerial {
-    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        ui.set_pixels_per_point(2.0);
+    fn draw_components(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| self.draw_connection_controls(ui));
 
-        egui::CentralPanel::default().show_inside(ui, |ui| {
-            ui.horizontal(|ui| {
-                let comm_state_button = ui.add(egui::Button::new("Open"));
+        let serial_rx_frame = egui::frame::Frame::NONE
+            .fill(Color32::BLACK)
+            .inner_margin(Margin::symmetric(1, 1));
 
-                ui.add(egui::Label::new("Port:"));
-                egui::ComboBox::from_id_salt(56526)
-                    .selected_text(&self.selected_port_name)
-                    .show_ui(ui, |ui| {
-                        for port in &self.available_ports {
-                            let selected = port == &self.selected_port_name;
-                            if ui.selectable_label(selected, port).clicked() {
-                                self.selected_port_name = port.to_owned();
-                            }
-                        }
-                    });
+        serial_rx_frame
+            .show(ui, |ui| ui.add(egui::Label::new("lol").selectable(true)))
+            .response; // self.sent_history.as_str()
 
-                let refresh_button = ui
-                    .add(egui::Button::new("⟳"))
-                    .on_hover_text("Refresh available ports...");
+        let out_input = ui.add(egui::TextEdit::singleline(&mut self.message_out));
 
-                if refresh_button.clicked() {
-                    let ports =
-                        serialport::available_ports().expect("Could not get available ports!");
-                    let available: Vec<&SerialPortInfo> = ports
-                        .iter()
-                        .filter(|port| port.port_type != SerialPortType::Unknown)
-                        .collect();
-                    self.available_ports =
-                        available.iter().map(|v| v.port_name.to_owned()).collect()
-                }
+        if out_input.lost_focus() {
+            self.sent_history += &self.message_out;
+            self.sent_history += "\n";
+        }
+    }
 
-                // ui.add(
-                //     egui::Slider::new(&mut self.baud_rate, 1..=10000000)
-                //         .show_value(true)
-                //         .text("Baud Rate"),
-                // )
-                ui.add(egui::Label::new("Baud rate:"));
-                egui::ComboBox::from_id_salt(565246).show_index(
-                    ui,
-                    &mut self.selected_baud_rate,
-                    BAUD_RATES.len(),
-                    |i| BAUD_RATES[i].to_owned(),
-                );
+    fn draw_connection_controls(&mut self, ui: &mut egui::Ui) {
+        const SUPPORTED_RATES: &'static [u32] = settings::Open::get_supported_rates();
 
-                ui.add(egui::Label::new("Append:"));
-                let append = egui::TextEdit::singleline(&mut self.ui_append_chars).ui(ui);
-                if append.lost_focus() {
-                    println!("Append chars is: `{}`", self.ui_append_chars.as_str());
-                    self.append_chars = self
-                        .ui_append_chars
-                        .replace("\\r", "\r")
-                        .replace("\\n", "\n")
-                        .replace("\\t", "\t")
-                        .replace("\\0", "\0")
+        ui.add(egui::Button::new("Open"));
+        let selected_port = self.open_settings.get_port_name();
+
+        ui.add(egui::Label::new("Port:"));
+        egui::ComboBox::from_id_salt(56526)
+            .selected_text(selected_port.as_str())
+            .show_ui(ui, |ui| {
+                for port in &self.available_ports {
+                    let selected = port == selected_port;
+                    if ui.selectable_label(selected, port).clicked() {
+                        selected_port.clear();
+                        selected_port.push_str(port);
+                    }
                 }
             });
 
-            ui.add(
-                // egui::TextEdit::multiline(&mut self.sent_history)
-                //     .interactive(false)
-                //     .read_only(true)
-                //     .desired_width(10000000.0),
-                egui::Label::new(&self.sent_history).selectable(true),
-            );
+        let refresh_button = ui
+            .add(egui::Button::new("⟳"))
+            .on_hover_text("Refresh available ports...");
 
-            let out_input = ui.add(egui::TextEdit::singleline(&mut self.message_out));
+        if refresh_button.clicked() {
+            let ports = serialport::available_ports().expect("Could not get available ports!");
+            let available: Vec<&SerialPortInfo> = ports
+                .iter()
+                .filter(|port| port.port_type != SerialPortType::Unknown)
+                .collect();
+            self.available_ports = available.iter().map(|v| v.port_name.to_owned()).collect()
+        }
 
-            if out_input.lost_focus() {
-                self.sent_history += &self.message_out;
-                self.sent_history += "\n";
-            }
-        });
+        ui.add(egui::Label::new("Baud rate:"));
+        egui::ComboBox::from_id_salt(565246).show_index(
+            ui,
+            self.open_settings.get_baud_selection(),
+            SUPPORTED_RATES.len(),
+            |i| SUPPORTED_RATES[i].to_string(),
+        );
 
-        // egui::CentralPanel::default().show_inside(ui, |ui| ui.add(egui::Button::new("⟳")));
+        ui.add(egui::Label::new("Append:"));
+        let append = egui::TextEdit::singleline(&mut self.ui_append_chars).ui(ui);
+        if append.lost_focus() {
+            println!("Append chars is: `{}`", self.ui_append_chars.as_str());
+            self.append_chars = self
+                .ui_append_chars
+                .replace("\\r", "\r")
+                .replace("\\n", "\n")
+                .replace("\\t", "\t")
+                .replace("\\0", "\0")
+        }
+    }
+}
+
+impl eframe::App for Seerial {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        ui.set_pixels_per_point(self.ui_settings.get_scale());
+
+        let root = egui::CentralPanel::default();
+        root.show_inside(ui, |ui| self.draw_components(ui));
     }
 
     // fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {}
