@@ -13,6 +13,7 @@ impl Open {
         return BAUD_RATES;
     }
 
+    #[allow(dead_code)]
     pub fn new() -> Open {
         return Open {
             selected_port_name: String::new(),
@@ -20,11 +21,19 @@ impl Open {
         };
     }
 
-    pub fn get_port_name(&mut self) -> &mut String {
+    pub fn get_port_name(&self) -> String {
+        return self.selected_port_name.clone();
+    }
+
+    pub fn get_assignable_port_name(&mut self) -> &mut String {
         return &mut self.selected_port_name;
     }
 
     pub fn get_baud_selection(&mut self) -> &mut usize {
         return &mut self.selected_baud_rate;
+    }
+
+    pub fn get_baud_rate(&self) -> u32 {
+        return BAUD_RATES[self.selected_baud_rate];
     }
 }

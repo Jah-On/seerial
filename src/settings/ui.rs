@@ -12,6 +12,8 @@ impl Ui {
         return self.scale;
     }
 
+    // Will be used in the future
+    #[allow(dead_code)]
     pub fn set_scale(&mut self, scale: f32) {
         self.scale = scale;
     }
