@@ -61,35 +61,27 @@ impl Seerial {
     }
 
     fn draw_components(&mut self, ui: &mut egui::Ui) {
-        //         egui::containers::panel::Panel::top("connection_controls").show_inside(ui, |ui| {
-        //             ui.horizontal(|ui| self.draw_connection_controls(ui))
-        //         });
-        //
-        //         egui::containers::panel::Panel::left("tx_panel")
-        //             .max_size(f32::INFINITY)
-        //             .show_inside(ui, |ui| self.draw_tx_panel(ui));
-        //
-        //         egui::containers::panel::Panel::right("rx_panel")
-        //             .max_size(f32::INFINITY)
-        //             .show_inside(ui, |ui| self.draw_rx_panel(ui));
-        ui.horizontal(|ui| self.draw_connection_controls(ui));
+        let frame = ui.ctx().cumulative_frame_nr();
 
-        // let mut sides = egui::containers::Sides::new();
-        // sides = sides.spacing(0.0);
-        // sides = sides.extend();
-        // sides.show(ui, |ui| t.draw(ui), |ui| r.draw(ui));
+        if frame == 0 {
+            return;
+        }
 
-        egui::containers::Panel::left("tx_panel")
-            .size_range(Rangef::new(100.0, 600.0))
-            .show_inside(ui, |ui| self.tx_data.draw(ui));
+        egui::containers::panel::Panel::top("connection_controls").show_inside(ui, |ui| {
+            ui.horizontal(|ui| self.draw_connection_controls(ui))
+        });
 
-        // egui::containers::panel::Panel::right("rx_panel")
-        //     .default_size(1500.0)
-        //     .max_size(1500.0)
-        //     .show_inside(ui, |ui| self.rx_data.draw(ui));
+        let t = &mut self.tx_data;
+        let r = &mut self.rx_data;
 
-        egui::containers::panel::CentralPanel::default()
-            .show_inside(ui, |ui| self.rx_data.draw(ui));
+        let avail_width = ui.available_width();
+
+        egui::containers::panel::Panel::right("rx_panel")
+            .size_range(Rangef::new(avail_width * 0.25, avail_width * 0.75))
+            .default_size(avail_width * 0.5)
+            .show_inside(ui, |ui| r.draw(ui));
+
+        egui::containers::panel::CentralPanel::default().show_inside(ui, |ui| t.draw(ui));
     }
 
     fn draw_connection_controls(&mut self, ui: &mut egui::Ui) {
