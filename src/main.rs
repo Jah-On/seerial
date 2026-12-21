@@ -1,24 +1,28 @@
 mod rx_data;
+mod seerial;
 mod settings;
 mod tx_data;
 
-use std::sync::Arc;
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use eframe::egui::{self, FontData, FontDefinitions, Rangef};
 use rx_data::RxData;
 use tx_data::TxData;
 
-use serialport::{SerialPort, SerialPortInfo, SerialPortType};
+use crate::seerial::SharedPort;
 
 const FPS_30: f32 = 1.0 / 30.0;
 
 const FONT: &'static [u8] = include_bytes!("../assets/OpenMono-Black.ttf");
 
+#[derive(Default)]
 struct Seerial {
-    port: Option<Box<dyn SerialPort>>,
+    port: SharedPort,
     open_settings: settings::Open,
     ui_settings: settings::Ui,
-    available_ports: Vec<String>,
     tx_data: TxData,
     rx_data: RxData,
 }
@@ -44,19 +48,13 @@ impl Seerial {
 
         ctx.egui_ctx.set_fonts(font_defs);
 
-        let ports = serialport::available_ports().expect("Could not get available ports!");
-        let available: Vec<&SerialPortInfo> = ports
-            .iter()
-            .filter(|port| port.port_type != SerialPortType::Unknown)
-            .collect();
+        let shared_port = SharedPort::new(Mutex::new(None));
 
         return Seerial {
-            port: None,
-            open_settings: settings::Open::new(),
-            ui_settings: settings::Ui::new(),
-            available_ports: available.iter().map(|v| v.port_name.to_owned()).collect(),
-            rx_data: rx_data::RxData::new(),
-            tx_data: tx_data::TxData::new(),
+            port: shared_port.clone(),
+            rx_data: rx_data::RxData::new(shared_port.clone()),
+            tx_data: tx_data::TxData::new(shared_port.to_owned()),
+            ..Default::default()
         };
     }
 
@@ -87,53 +85,54 @@ impl Seerial {
     fn draw_connection_controls(&mut self, ui: &mut egui::Ui) {
         const SUPPORTED_RATES: &'static [u32] = settings::Open::get_supported_rates();
 
-        let port_selected = !self.open_settings.get_port_name().is_empty();
-
-        let button = match self.port {
-            Some(_) => egui::Button::new("Close"),
-            None => egui::Button::new("Open"),
+        let Ok(mut locked) = self.port.lock() else {
+            return;
         };
 
-        let button_response = ui.add_enabled(port_selected, button);
+        let port_open = locked.is_some();
+        let button_enabled = port_open || self.open_settings.is_selected_port_available();
+
+        let button = match port_open {
+            true => egui::Button::new("Close"),
+            false => egui::Button::new("Open"),
+        };
+
+        let button_response = ui.add_enabled(button_enabled, button);
 
         if button_response.clicked() {
-            if self.port.is_none() {
-                let path = self.open_settings.get_port_name();
-                let baud_rate: u32 = self.open_settings.get_baud_rate();
-                self.port = Some(serialport::new(path, baud_rate).open().unwrap());
+            if port_open {
+                *locked = None;
             } else {
-                self.port = None;
+                let path = self.open_settings.get_port_name().unwrap();
+                let baud_rate: u32 = self.open_settings.get_baud_rate();
+                *locked = Some(
+                    serialport::new(path, baud_rate)
+                        .timeout(Duration::from_millis(100))
+                        .open()
+                        .unwrap(),
+                );
             }
         }
 
-        ui.add_enabled_ui(self.port.is_none(), |ui| {
-            let selected_port = self.open_settings.get_assignable_port_name();
+        ui.add_enabled_ui(locked.is_none(), |ui| {
+            const EMPTY_STRING: &String = &String::new();
+
+            let mut selected_index = self.open_settings.get_port_index();
+            let avaiable_ports = self.open_settings.get_available_ports();
+            let port_count = avaiable_ports.len();
 
             ui.add(egui::Label::new("Port:"));
-            egui::ComboBox::from_id_salt(56526)
-                .selected_text(selected_port.as_str())
-                .show_ui(ui, |ui| {
-                    for port in &self.available_ports {
-                        let selected = port == selected_port;
-                        if ui.selectable_label(selected, port).clicked() {
-                            selected_port.clear();
-                            selected_port.push_str(port);
-                        }
-                    }
-                });
+            egui::ComboBox::from_id_salt(56526).show_index(
+                ui,
+                &mut selected_index,
+                port_count,
+                |index| match avaiable_ports.get(index) {
+                    Some(value) => value,
+                    None => EMPTY_STRING,
+                },
+            );
 
-            let refresh_button = ui
-                .add(egui::Button::new("⟳"))
-                .on_hover_text("Refresh available ports...");
-
-            if refresh_button.clicked() {
-                let ports = serialport::available_ports().expect("Could not get available ports!");
-                let available: Vec<&SerialPortInfo> = ports
-                    .iter()
-                    .filter(|port| port.port_type != SerialPortType::Unknown)
-                    .collect();
-                self.available_ports = available.iter().map(|v| v.port_name.to_owned()).collect()
-            }
+            self.open_settings.set_port_index(selected_index);
 
             ui.add(egui::Label::new("Baud rate:"));
             egui::ComboBox::from_id_salt(565246).show_index(
@@ -154,17 +153,11 @@ impl eframe::App for Seerial {
     }
 
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        let read_result = match &mut self.port {
-            Some(port) => self.rx_data.retrieve_data(port),
-            None => return,
-        };
+        self.open_settings.check_available_validity();
 
-        let has_new_data = match read_result {
-            Ok(has_new_data) => has_new_data,
-            Err(_) => false,
-        };
+        self.tx_data.send_messages();
 
-        match has_new_data {
+        match self.rx_data.retrieve_data() {
             true => ctx.request_repaint(),
             false => ctx.request_repaint_after_secs(FPS_30),
         }

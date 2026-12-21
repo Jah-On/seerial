@@ -1,26 +1,48 @@
-use std::io::Error;
+use std::sync::Mutex;
 
-use eframe::egui::{self, ComboBox};
+use eframe::egui::{self, ComboBox, frame};
 use egui::Color32;
-use serialport::SerialPort;
+
+use crate::seerial::SharedPort;
 
 const PRESENT_MODE: &'static [&'static str] = &["Plain Text", "Escaped", "Hexidecimal"];
 
 pub struct RxData {
+    port: SharedPort,
     recieved_messages: Vec<String>,
     present_mode_index: usize,
     buffer: [u8; 128],
 }
 
-impl RxData {
-    pub fn new() -> RxData {
-        return RxData {
+impl Default for RxData {
+    fn default() -> Self {
+        return Self {
+            port: SharedPort::new(Mutex::new(None)),
             recieved_messages: Vec::from([String::new()]),
             present_mode_index: 0,
             buffer: [0; 128],
         };
     }
+}
+
+impl RxData {
+    pub fn new(shared_port: SharedPort) -> RxData {
+        return RxData {
+            port: shared_port,
+            ..Default::default()
+        };
+    }
+
     pub fn draw(&mut self, ui: &mut egui::Ui) {
+        let has_port = match self.port.lock() {
+            Ok(locked) => locked.is_some(),
+            Err(_) => false,
+        };
+
+        ui.add_enabled_ui(has_port, |ui| self.draw_widgets(ui));
+    }
+
+    fn draw_widgets(&mut self, ui: &mut egui::Ui) {
         let latest_message = match self.recieved_messages.last_mut() {
             Some(message) => message,
             None => return,
@@ -53,9 +75,11 @@ impl RxData {
 
         let mut read_only_history = latest_message.as_str();
 
+        let bg = frame::Frame::new().fill(Color32::BLACK);
+
         let history_element = egui::widgets::TextEdit::multiline(&mut read_only_history)
             .code_editor()
-            .background_color(Color32::BLACK);
+            .frame(bg);
 
         let mut scroll_region_response =
             scroll_region.show(ui, |ui| ui.add_sized(ui.available_size(), history_element));
@@ -76,18 +100,29 @@ impl RxData {
         }
     }
 
-    pub fn retrieve_data(&mut self, serial: &mut Box<dyn SerialPort>) -> Result<bool, Error> {
-        let result = serial.read(&mut self.buffer[96..]);
-
-        let bytes_read = match result {
-            Ok(bytes_read) => bytes_read,
-            Err(err) => return Err(err),
+    pub fn retrieve_data(&mut self) -> bool {
+        let Ok(mut locked) = self.port.lock() else {
+            return true;
         };
 
-        match bytes_read {
-            0 => return Ok(false),
-            _ => {}
+        let Some(port) = locked.as_mut() else {
+            return false;
+        };
+
+        let available = match port.bytes_to_read() {
+            Ok(available) => available,
+            Err(_) => {
+                *locked = None;
+                return false;
+            }
+        };
+
+        if available == 0 {
+            return false;
         }
+
+        let end = 96 + available.min(32) as usize;
+        let _ = port.read(&mut self.buffer[96..end]);
 
         let Some(history) = self.recieved_messages.last_mut() else {
             panic!("Recieved messages should never be empty!")
@@ -95,15 +130,15 @@ impl RxData {
 
         match self.present_mode_index {
             0 => Self::move_to_front(&mut self.buffer),
-            1 => Self::convert_to_escaped(&mut self.buffer),
-            _ => Self::convert_to_hex(&mut self.buffer),
+            1 => Self::convert_to_escaped(&mut self.buffer, end),
+            _ => Self::convert_to_hex(&mut self.buffer, end),
         }
 
         history.push_str(str::from_utf8(&self.buffer).unwrap());
 
         self.buffer.fill(0);
 
-        return Ok(true);
+        return true;
     }
 
     fn move_to_front(buffer: &mut [u8]) {
@@ -111,20 +146,18 @@ impl RxData {
         front[..32].swap_with_slice(back);
     }
 
-    fn convert_to_escaped(buffer: &mut [u8]) {
+    fn convert_to_escaped(buffer: &mut [u8], end: usize) {
         let mut write: usize = 0;
         let mut append: Vec<u8> = Vec::new();
         append.reserve(2);
 
         let (front, back) = buffer.split_at_mut(96);
 
-        for read in 0..32 {
-            if back[read] == 0 {
-                break;
-            }
-
+        for read in 0..end - 96 {
             append = match back[read] as char {
                 '\n' => ['\\' as u8, 'n' as u8].to_vec(),
+                '\r' => ['\\' as u8, 'r' as u8].to_vec(),
+                '\t' => ['\\' as u8, 't' as u8].to_vec(),
                 _ => [].to_vec(),
             };
 
@@ -139,26 +172,20 @@ impl RxData {
         back.fill(0);
     }
 
-    fn convert_to_hex(buffer: &mut [u8]) {
+    fn convert_to_hex(buffer: &mut [u8], end: usize) {
         let mut write: usize = 0;
 
         let (front, back) = buffer.split_at_mut(96);
 
-        for read in 0..32 {
-            if back[read] == 0 {
-                break;
-            }
-
+        for read in 0..end - 96 {
             front[write..write + 2].copy_from_slice(format!("{:02X}", back[read]).as_bytes());
 
-            write += 2;
-
-            front[write] = match back[read] {
+            front[write + 2] = match back[read] {
                 0x0A => 0x0A,
                 _ => 0x20,
             };
 
-            write += 1;
+            write += 3;
         }
 
         back.fill(0);
