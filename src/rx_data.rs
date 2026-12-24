@@ -109,12 +109,9 @@ impl RxData {
             return false;
         };
 
-        let available = match port.bytes_to_read() {
-            Ok(available) => available,
-            Err(_) => {
-                *locked = None;
-                return false;
-            }
+        let Ok(available) = port.bytes_to_read() else {
+            *locked = None;
+            return false;
         };
 
         if available == 0 {
@@ -143,25 +140,25 @@ impl RxData {
 
     fn move_to_front(buffer: &mut [u8]) {
         let (front, back) = buffer.split_at_mut(96);
-        front[..32].swap_with_slice(back);
+        front[..32].copy_from_slice(back);
+        back.fill(0);
     }
 
     fn convert_to_escaped(buffer: &mut [u8], end: usize) {
         let mut write: usize = 0;
-        let mut append: Vec<u8> = Vec::new();
-        append.reserve(2);
+        let mut append: &str;
 
         let (front, back) = buffer.split_at_mut(96);
 
         for read in 0..end - 96 {
-            append = match back[read] as char {
-                '\n' => ['\\' as u8, 'n' as u8].to_vec(),
-                '\r' => ['\\' as u8, 'r' as u8].to_vec(),
-                '\t' => ['\\' as u8, 't' as u8].to_vec(),
-                _ => [].to_vec(),
+            append = match back[read] {
+                b'\n' => "\\n",
+                b'\r' => "\\r",
+                b'\t' => "\\t",
+                _ => "",
             };
 
-            front[write..write + append.len()].copy_from_slice(&append);
+            front[write..write + append.len()].copy_from_slice(append.as_bytes());
 
             write += append.len();
 
@@ -181,8 +178,8 @@ impl RxData {
             front[write..write + 2].copy_from_slice(format!("{:02X}", back[read]).as_bytes());
 
             front[write + 2] = match back[read] {
-                0x0A => 0x0A,
-                _ => 0x20,
+                b'\n' => b'\n',
+                _ => b' ',
             };
 
             write += 3;
