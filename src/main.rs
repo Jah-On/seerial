@@ -1,7 +1,9 @@
 mod rx_data;
-mod seerial;
 mod settings;
+mod shared;
 mod tx_data;
+
+mod format;
 
 use std::{
     sync::{Arc, Mutex},
@@ -12,7 +14,7 @@ use eframe::egui::{self, FontData, FontDefinitions, Rangef};
 use rx_data::RxData;
 use tx_data::TxData;
 
-use crate::seerial::SharedPort;
+use shared::SharedPort;
 
 const FPS_30: f32 = 1.0 / 30.0;
 

@@ -3,15 +3,18 @@ use std::sync::Mutex;
 use eframe::egui::{self, ComboBox, frame};
 use egui::Color32;
 
-use crate::seerial::SharedPort;
+use crate::format;
 
-const PRESENT_MODE: &'static [&'static str] = &["Plain Text", "Escaped", "Hexidecimal"];
+use super::shared::SharedPort;
+
+use super::format::Format;
 
 pub struct RxData {
     port: SharedPort,
     recieved_messages: Vec<String>,
-    present_mode_index: usize,
-    buffer: [u8; 128],
+    presentation_format: Format,
+    buffer: Vec<u8>,
+    formatted: Vec<u8>,
 }
 
 impl Default for RxData {
@@ -19,8 +22,9 @@ impl Default for RxData {
         return Self {
             port: SharedPort::new(Mutex::new(None)),
             recieved_messages: Vec::from([String::new()]),
-            present_mode_index: 0,
-            buffer: [0; 128],
+            presentation_format: Format::Raw,
+            buffer: Vec::with_capacity(32),
+            formatted: Vec::with_capacity(96),
         };
     }
 }
@@ -56,13 +60,17 @@ impl RxData {
                 let scroll_end = ui.add(scroll_end_button);
                 let clear = ui.add(clear_button);
 
+                let mut index = self.presentation_format.as_index();
+
                 ui.label("Presentation Mode:");
                 ComboBox::from_id_salt(38398349).show_index(
                     ui,
-                    &mut self.present_mode_index,
-                    PRESENT_MODE.len(),
-                    |i| PRESENT_MODE[i],
+                    &mut index,
+                    Format::as_str_array().len(),
+                    |i| Format::as_str_array()[i],
                 );
+
+                self.presentation_format = Format::from_index(index);
 
                 (scroll_end, clear)
             })
@@ -109,82 +117,36 @@ impl RxData {
             return false;
         };
 
-        let Ok(available) = port.bytes_to_read() else {
+        let Ok(mut available) = port.bytes_to_read() else {
             *locked = None;
             return false;
         };
+        available = available.min(32);
 
         if available == 0 {
             return false;
         }
 
-        let end = 96 + available.min(32) as usize;
-        let _ = port.read(&mut self.buffer[96..end]);
+        let _ = port.read(&mut self.buffer);
 
         let Some(history) = self.recieved_messages.last_mut() else {
             panic!("Recieved messages should never be empty!")
         };
 
-        match self.present_mode_index {
-            0 => Self::move_to_front(&mut self.buffer),
-            1 => Self::convert_to_escaped(&mut self.buffer, end),
-            _ => Self::convert_to_hex(&mut self.buffer, end),
+        self.buffer.resize(available as usize, 0);
+        self.formatted.clear();
+
+        match self.presentation_format {
+            Format::Raw => self.formatted.extend(&self.buffer),
+            Format::Escaped => format::raw_to_escaped(&mut self.buffer.iter(), &mut self.formatted),
+            _ => format::raw_to_hex(&mut self.buffer.iter(), &mut self.formatted),
         }
 
-        history.push_str(str::from_utf8(&self.buffer).unwrap());
+        history.push_str(str::from_utf8(&self.formatted).unwrap());
 
-        self.buffer.fill(0);
+        self.buffer.clear();
+        self.buffer.resize(32, 0);
 
         return true;
-    }
-
-    fn move_to_front(buffer: &mut [u8]) {
-        let (front, back) = buffer.split_at_mut(96);
-        front[..32].copy_from_slice(back);
-        back.fill(0);
-    }
-
-    fn convert_to_escaped(buffer: &mut [u8], end: usize) {
-        let mut write: usize = 0;
-        let mut append: &str;
-
-        let (front, back) = buffer.split_at_mut(96);
-
-        for read in 0..end - 96 {
-            append = match back[read] {
-                b'\n' => "\\n",
-                b'\r' => "\\r",
-                b'\t' => "\\t",
-                _ => "",
-            };
-
-            front[write..write + append.len()].copy_from_slice(append.as_bytes());
-
-            write += append.len();
-
-            front[write] = back[read];
-            write += 1;
-        }
-
-        back.fill(0);
-    }
-
-    fn convert_to_hex(buffer: &mut [u8], end: usize) {
-        let mut write: usize = 0;
-
-        let (front, back) = buffer.split_at_mut(96);
-
-        for read in 0..end - 96 {
-            front[write..write + 2].copy_from_slice(format!("{:02X}", back[read]).as_bytes());
-
-            front[write + 2] = match back[read] {
-                b'\n' => b'\n',
-                _ => b' ',
-            };
-
-            write += 3;
-        }
-
-        back.fill(0);
     }
 }
