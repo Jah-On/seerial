@@ -16,26 +16,15 @@ pub fn escaped_to_raw(src: &[u8], dst: &mut Vec<u8>) {
             Some(b't') => dst.push(b'\t'),
             Some(b'r') => dst.push(b'\r'),
             Some(b'0') => dst.push(b'\0'),
-            Some(b'x') => escaped_hex_to_raw(src, dst),
+            Some(b'x') => escaped_hex_to_raw(src_iter.next(), src_iter.next(), dst),
             Some(unknown) => dst.extend([b'\\', *unknown]),
             None => dst.push(b'\\'),
         }
     }
 }
 
-fn escaped_hex_to_raw(src: &[u8], dst: &mut Vec<u8>) {
-    let mut src_iter = src.iter();
-
-    let Some(a) = src_iter.next() else {
-        return;
-    };
-
+fn escaped_hex_to_raw(a: Option<&u8>, b: Option<&u8>, dst: &mut Vec<u8>) {
     let Some(a_binary) = alpha_numeric_to_raw(a) else {
-        return;
-    };
-
-    let Some(b) = src_iter.next() else {
-        dst.push(a_binary);
         return;
     };
 
@@ -44,7 +33,7 @@ fn escaped_hex_to_raw(src: &[u8], dst: &mut Vec<u8>) {
         return;
     };
 
-    dst.push(a_binary << 4 | b_binary);
+    dst.push((a_binary << 4) | b_binary);
 }
 
 pub fn escaped_to_hex(src: &[u8], dst: &mut Vec<u8>) {
