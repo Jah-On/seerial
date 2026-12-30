@@ -50,24 +50,22 @@ pub fn escaped_to_hex(src: &[u8], dst: &mut Vec<u8>) {
             Some(b't') => dst.extend([b'0', b'9', b' ']),
             Some(b'r') => dst.extend([b'0', b'D', b' ']),
             Some(b'0') => dst.extend([b'0', b'0', b' ']),
-            Some(b'x') => escaped_hex_to_hex(src, dst),
+            Some(b'x') => escaped_hex_to_hex(src_iter.next(), src_iter.next(), dst),
             Some(_) => continue,
             None => continue,
         }
     }
 }
 
-fn escaped_hex_to_hex(src: &[u8], dst: &mut Vec<u8>) {
-    let mut src_iter = src.iter();
-
-    let Some(a) = alpha_numeric(src_iter.next()) else {
+fn escaped_hex_to_hex(a: Option<&u8>, b: Option<&u8>, dst: &mut Vec<u8>) {
+    let Some(a_validated) = alpha_numeric(a) else {
         return;
     };
 
-    let Some(b) = alpha_numeric(src_iter.next()) else {
-        dst.extend([b'0', a, b' ']);
+    let Some(b_validated) = alpha_numeric(b) else {
+        dst.extend([b'0', a_validated, b' ']);
         return;
     };
 
-    dst.extend([a, b, b' ']);
+    dst.extend([a_validated, b_validated, b' ']);
 }
