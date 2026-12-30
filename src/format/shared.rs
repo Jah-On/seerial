@@ -25,21 +25,11 @@ impl AlphaNumeric for &u8 {
 
 impl AlphaNumeric for Option<&u8> {
     fn alpha_numeric_to_raw(self) -> Option<u8> {
-        match self {
-            Some(val @ b'0'..=b'9') => Some(val - 0x30),
-            Some(val @ b'A'..=b'F') => Some(val - 0x37),
-            Some(val @ b'a'..=b'f') => Some(val - 0x57),
-            _ => None,
-        }
+        self.and_then(alpha_numeric_to_raw)
     }
 
     fn alpha_numeric(self) -> Option<u8> {
-        match self {
-            Some(val @ b'0'..=b'9') => Some(*val),
-            Some(val @ b'A'..=b'F') => Some(*val),
-            Some(val @ b'a'..=b'f') => Some(*val),
-            _ => None,
-        }
+        self.and_then(alpha_numeric)
     }
 }
 
