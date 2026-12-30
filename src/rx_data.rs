@@ -138,8 +138,8 @@ impl RxData {
 
         match self.presentation_format {
             Format::Raw => self.formatted.extend(&self.buffer),
-            Format::Escaped => format::raw_to_escaped(&mut self.buffer.iter(), &mut self.formatted),
-            _ => format::raw_to_hex(&mut self.buffer.iter(), &mut self.formatted),
+            Format::Escaped => format::raw_to_escaped(&self.buffer, &mut self.formatted),
+            _ => format::raw_to_hex(&self.buffer, &mut self.formatted),
         }
 
         history.push_str(str::from_utf8(&self.formatted).unwrap());

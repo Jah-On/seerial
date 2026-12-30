@@ -1,5 +1,3 @@
-use std::slice::Iter;
-
 pub const RAW_TO_ESCAPE: [&'static [u8]; 256] = [
     b"\\0", b"\\x01", b"\\x02", b"\\x03", b"\\x04", b"\\x05", b"\\x06", b"\\x07", b"\\x08", b"\\t",
     b"\\n", b"\\x0B", b"\\x0C", b"\\r", b"\\x0E", b"\\x0F", b"\\x10", b"\\x11", b"\\x12", b"\\x13",
@@ -52,8 +50,10 @@ pub const RAW_TO_HEX: [&'static [u8]; 256] = [
     b"FC ", b"FD ", b"FE ", b"FF ",
 ];
 
-pub fn raw_to_escaped(src: &mut Iter<u8>, dst: &mut Vec<u8>) {
-    while let Some(byte) = src.next() {
+pub fn raw_to_escaped(src: &[u8], dst: &mut Vec<u8>) {
+    let mut src_iter = src.iter();
+
+    while let Some(byte) = src_iter.next() {
         dst.extend(RAW_TO_ESCAPE[*byte as usize]);
 
         match byte {
@@ -65,8 +65,10 @@ pub fn raw_to_escaped(src: &mut Iter<u8>, dst: &mut Vec<u8>) {
     }
 }
 
-pub fn raw_to_hex(src: &mut Iter<u8>, dst: &mut Vec<u8>) {
-    while let Some(byte) = src.next() {
+pub fn raw_to_hex(src: &[u8], dst: &mut Vec<u8>) {
+    let mut src_iter = src.iter();
+
+    while let Some(byte) = src_iter.next() {
         dst.extend(RAW_TO_HEX[*byte as usize]);
 
         if *byte == b'\n' {

@@ -191,8 +191,8 @@ impl TxData {
             let mut out_data: Vec<u8> = Vec::with_capacity(data.len() * 3);
 
             match message.format {
-                Format::Escaped => escaped_to_raw(&mut data.as_bytes().iter(), &mut out_data),
-                _ => hex_to_raw(&mut data.as_bytes().iter(), &mut out_data),
+                Format::Escaped => escaped_to_raw(data.as_bytes(), &mut out_data),
+                _ => hex_to_raw(data.as_bytes(), &mut out_data),
             };
 
             let result = port.write(&out_data);
@@ -220,8 +220,8 @@ impl TxData {
         let mut res: Vec<u8> = Vec::with_capacity(data.len() * 2);
 
         match old_format {
-            Format::Escaped => escaped_to_hex(&mut data.as_bytes().iter(), &mut res),
-            _ => hex_to_escaped(&mut data.as_bytes().iter(), &mut res),
+            Format::Escaped => escaped_to_hex(data.as_bytes(), &mut res),
+            _ => hex_to_escaped(data.as_bytes(), &mut res),
         }
 
         String::from_utf8_lossy_owned(res)
