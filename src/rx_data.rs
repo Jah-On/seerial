@@ -62,13 +62,11 @@ impl RxData {
 
                 let mut index = self.presentation_format.as_index();
 
-                ui.label("Presentation Mode:");
-                ComboBox::from_id_salt(38398349).show_index(
-                    ui,
-                    &mut index,
-                    Format::as_str_array().len(),
-                    |i| Format::as_str_array()[i],
-                );
+                ComboBox::from_id_salt(38398349)
+                    .show_index(ui, &mut index, Format::as_str_array().len(), |i| {
+                        Format::as_str_array()[i]
+                    })
+                    .on_hover_text("Presented Format");
 
                 self.presentation_format = Format::from_index(index);
 
